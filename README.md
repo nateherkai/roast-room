@@ -154,7 +154,9 @@ Run `npm start`, open http://localhost:4730, and click **Past sessions**. Three 
 
 ## Optional: let the room run councils itself
 
-If you'd rather type a decision straight into the room, copy `.env.example` to `.env`, add an `ANTHROPIC_API_KEY`, set `COUNCIL_RUNNER=api`, and restart `npm start`. That mode bills your Anthropic API account (about 25 calls per full council).
+If you'd rather type a decision straight into the room, copy `.env.example` to `.env`, add an `ANTHROPIC_API_KEY`, set `COUNCIL_RUNNER=api`, and restart `npm start`. A full API council makes about 25 calls.
+
+To run the advisor seats on MiniMax M4, also set `SEAT_MODEL=MiniMax-M4` and `MINIMAX_API_KEY` in `.env`. Set `MINIMAX_REGION=cn` for the China endpoint. Advisor calls use the MiniMax account. The Chair uses Anthropic for setup and schema-constrained verdicts.
 
 ## What's inside
 

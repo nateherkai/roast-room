@@ -1,12 +1,18 @@
 import { env } from "./env.mjs";
 
-const URL = "https://api.anthropic.com/v1/messages";
+const ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
 const RETRY = new Set([429, 500, 502, 503, 529]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function headers() {
+const M4 = "MiniMax-M4";
+
+export function requiredApiKeys(seatModel) {
+  return seatModel === M4 ? ["ANTHROPIC_API_KEY", "MINIMAX_API_KEY"] : ["ANTHROPIC_API_KEY"];
+}
+
+function headers(key = "ANTHROPIC_API_KEY") {
   return {
-    "x-api-key": env("ANTHROPIC_API_KEY"),
+    "x-api-key": env(key),
     "anthropic-version": "2023-06-01",
     "content-type": "application/json",
   };
@@ -24,15 +30,28 @@ function addUsage(u = {}) {
 
 /** Stream a message; calls onText(delta) as text arrives. Returns the full text. */
 export async function stream({ model, system, messages, maxTokens = 2000, onText = () => {} }) {
+  const minimax = model === M4;
+  const name = minimax ? "MiniMax" : "Anthropic";
+  let url = ANTHROPIC_MESSAGES_URL;
+  if (minimax) {
+    if (!env("MINIMAX_API_KEY")) throw new Error("MiniMax advisor seats require MINIMAX_API_KEY");
+    const region = env("MINIMAX_REGION").toLowerCase() || "global";
+    if (region !== "global" && region !== "cn") throw new Error("MINIMAX_REGION must be global or cn");
+    url = region === "cn" ? "https://api.minimax.cn/anthropic/v1/messages" : "https://api.minimax.io/anthropic/v1/messages";
+  }
   for (let attempt = 0; attempt < 6; attempt++) {
-    const res = await fetch(URL, {
+    const res = await fetch(url, {
       method: "POST",
-      headers: headers(),
-      body: JSON.stringify({ model, system, messages, max_tokens: maxTokens, stream: true }),
+      headers: headers(minimax ? "MINIMAX_API_KEY" : "ANTHROPIC_API_KEY"),
+      body: JSON.stringify({
+        model, system, messages, max_tokens: maxTokens, stream: true,
+        ...(minimax && { output_config: { effort: "low" } }),
+      }),
     });
     if (RETRY.has(res.status)) { await sleep(Math.min(30000, 2000 * 2 ** attempt)); continue; }
-    if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new Error(`${name} ${res.status}: ${(await res.text()).slice(0, 300)}`);
     let text = "";
+    let stopReason;
     let buf = "";
     const dec = new TextDecoder();
     const finalUsage = {};
@@ -52,21 +71,23 @@ export async function stream({ model, system, messages, maxTokens = 2000, onText
           Object.assign(finalUsage, ev.message?.usage || {});
         } else if (ev.type === "message_delta") {
           Object.assign(finalUsage, ev.usage || {});
+          stopReason = ev.delta?.stop_reason;
         } else if (ev.type === "error") {
-          throw new Error(`Anthropic stream error: ${JSON.stringify(ev.error).slice(0, 300)}`);
+          throw new Error(`${name} stream error: ${JSON.stringify(ev.error).slice(0, 300)}`);
         }
       }
     }
     addUsage(finalUsage);
+    if (minimax && !text && stopReason === "max_tokens") throw new Error("MiniMax advisor exhausted its token budget before producing a card");
     return text;
   }
-  throw new Error("Anthropic API kept refusing after retries");
+  throw new Error(`${name} API kept refusing after retries`);
 }
 
 /** One call with structured JSON output matching `schema`. */
 export async function json({ model, system, prompt, schema, maxTokens = 4000 }) {
   for (let attempt = 0; attempt < 6; attempt++) {
-    const res = await fetch(URL, {
+    const res = await fetch(ANTHROPIC_MESSAGES_URL, {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({

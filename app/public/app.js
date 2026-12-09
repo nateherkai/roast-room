@@ -101,7 +101,7 @@ const state = {
 async function boot() {
   const r = await refreshSeats();
   state.runner = r.runner;
-  if (r.runner === "api" && !r.hasKey) toast("No ANTHROPIC_API_KEY found in .env. Add it and restart the server.");
+  if (r.runner === "api" && !r.hasKey) toast(`Add ${r.missingKeys.join(", ")} to .env and restart the server.`);
   renderSeats(state.board);
   renderSamples();
   bindUI();

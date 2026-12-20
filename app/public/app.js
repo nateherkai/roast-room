@@ -1,4 +1,6 @@
 import { downloadVerdictPdf } from "./pdf.js";
+import { isRtl, langOf, labelHe, pillarHe, questionHe, PHASE_HE, STANCE_HE, VOTE_HE, ROUND_HE, STATIC_HE } from "./i18n.js";
+import { sound, initVoices, setSound, stopSpeech, sayAloud, hasVoice } from "./voice.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -7,11 +9,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 // A council can be written in Hebrew or Arabic. Each block of council text takes its direction from
 // the letters it holds, not from its first character, so a Hebrew line that opens with an option
 // letter ("A, ...") still reads right to left. The room's own English labels keep their direction.
-const RTL_LETTERS = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/g;
-const isRtl = (t = "") => { const n = (String(t).match(RTL_LETTERS) || []).length; return n > 0 && n >= (String(t).match(/[a-z]/gi) || []).length; };
 function setDir(el, text = el?.textContent) {
   if (!el) return;
-  if (isRtl(text)) el.dir = "rtl"; else el.removeAttribute("dir");
+  const t = String(text ?? "");
+  if (isRtl(t)) el.dir = "rtl";
+  else if (/[a-z]/i.test(t)) el.dir = "ltr"; // an English quote inside a Hebrew card stays left to right
+  else el.removeAttribute("dir");
 }
 const DIR_BLOCKS = "p, ul, ol, li, q, pre, td, .opt, .crux, .v-foot > span";
 function autoDir(root) { if (root) root.querySelectorAll(DIR_BLOCKS).forEach((el) => setDir(el)); }
@@ -103,10 +106,40 @@ function drawnBust(key, shape) {
   return url;
 }
 const ROUND_NAME = ["", "Opening", "Debate", "Vote"];
+const STAMP_HE = { endorse: "בעד", amend: "תיקון", dissent: "נגד" };
+const EMPTY_FEED = ["One line per seat as the council talks. Click a seat to read its full card.", "שורה אחת לכל מושב בזמן שהמועצה מדברת. לחיצה על מושב פותחת את הכרטיס המלא."];
+const DISCLAIMER_HE = "יועצים מדומים שנבנו מהעבודה הפומבית של כל אחד. הם לא האנשים עצמם ולא מדברים בשמם.";
+
+// The room speaks the council's language: a Hebrew council gets Hebrew labels, right to left.
+// The landing page, the guide and the table itself stay as they are.
+const L = (en, he) => (state.lang === "he" ? he : en);
+const RTL_PARTS = ["#caption", "#cruxes", "#plate", ".panel", "#verdictBody", "#cardBody", "#waitcard", "#stepper", ".disclaimer"];
+function setLang(lang) {
+  state.lang = lang === "he" ? "he" : "en";
+  document.body.classList.toggle("he", state.lang === "he");
+  for (const [sel, [en, he]] of Object.entries(STATIC_HE)) { const el = $(sel); if (el) el.textContent = L(en, he); }
+  for (const sel of RTL_PARTS) { const el = $(sel); if (el) { if (state.lang === "he") el.dir = "rtl"; else el.removeAttribute("dir"); } }
+  $$(".nameplate").forEach((pl) => { const st = state.byKey[pl.dataset.seat]; if (st) $("small", pl).textContent = L(st.pillar, pillarHe(st)); });
+  if (state.session) {
+    $("#panelHead").textContent = L("Key points", "נקודות מפתח");
+    const e = $("#feed .empty");
+    if (e) e.textContent = L(...EMPTY_FEED);
+  }
+  updateSoundBtn();
+}
+
+function updateSoundBtn() {
+  const b = $("#soundBtn");
+  if (!b) return;
+  b.hidden = !sound.supported;
+  const live = sound.on && !sound.blocked;
+  b.setAttribute("aria-pressed", String(live));
+  b.textContent = sound.on && sound.blocked ? L("Turn on sound", "להפעלת הקול") : live ? L("Sound on", "קול פועל") : L("Sound off", "קול כבוי");
+}
 
 const state = {
   seats: [], byKey: {}, board: [], table: [], session: null, options: [], weights: {}, active: [], round: 0,
-  cards: { 1: {}, 2: {}, 3: {} }, replaying: false, verdict: null, links: [], geo: {}, setup: null, wait: null,
+  cards: { 1: {}, 2: {}, 3: {} }, replaying: false, verdict: null, links: [], geo: {}, setup: null, wait: null, lang: "en",
 };
 
 // ------------------------------------------------------------- boot
@@ -117,6 +150,8 @@ async function boot() {
   renderSeats(state.board);
   renderSamples();
   bindUI();
+  initVoices();
+  updateSoundBtn();
   new ResizeObserver(() => { layoutStage(); drawLinks(); }).observe($("#stage"));
   startBlinking();
   reset();
@@ -194,7 +229,7 @@ function renderSeats(keys) {
   $("#plates").innerHTML = seats.map((s) => `
     <div class="nameplate" id="plate-${s.key}" data-seat="${s.key}">
       <b>${esc(s.short === "Gary V" ? "Gary V" : s.name)}</b>
-      <small>${esc(s.pillar)}</small>
+      <small>${esc(L(s.pillar, pillarHe(s)))}</small>
       <div class="meta"><span class="pips" title="Weight on this decision"></span><span class="chip" hidden></span><span class="score" hidden></span></div>
     </div>`).join("");
   layoutStage();
@@ -301,6 +336,11 @@ function bindUI() {
     $$(".speed button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   }));
   $("#skipBtn").addEventListener("click", () => player.skip());
+  $("#soundBtn").addEventListener("click", () => {
+    setSound(!sound.on || sound.blocked); // a click also lets the browser talk, so a blocked voice comes back on
+    updateSoundBtn();
+    if (sound.on && !hasVoice(state.lang)) toast(L("This computer has no English voice installed.", "אין במחשב הזה קול בעברית. אפשר להוסיף אחד בהגדרות המערכת, תחת הקראה."));
+  });
 }
 
 // ------------------------------------------------------------- the player
@@ -327,11 +367,11 @@ const player = {
     return new Promise((res) => { const t = setTimeout(() => { this.timers.delete(o); res(); }, ms / this.speed); const o = { t, res }; this.timers.add(o); });
   },
   flushTimers() { for (const o of this.timers) { clearTimeout(o.t); o.res(); } this.timers.clear(); },
-  skip() { this.fast = true; this.flushTimers(); },
-  reset() { this.epoch++; this.q.length = 0; this.fast = true; this.flushTimers(); this.busy = false; this.fast = false; this.info(); },
+  skip() { this.fast = true; this.flushTimers(); stopSpeech(); },
+  reset() { this.epoch++; this.q.length = 0; this.fast = true; this.flushTimers(); stopSpeech(); this.busy = false; this.fast = false; this.info(); },
   info() {
     const waiting = this.q.filter((e) => e.type === "seat_done").length;
-    $("#queueInfo").textContent = waiting ? `${waiting} lines up next` : "";
+    $("#queueInfo").textContent = waiting ? L(`${waiting} lines up next`, `עוד ${waiting} שורות בתור`) : "";
   },
 };
 
@@ -351,6 +391,7 @@ function reset() {
   $("#playbar").hidden = true;
   $("#newBtn").hidden = true;
   $("#verdictSheet").hidden = true;
+  setLang("en");
   $("#panelHead").textContent = "Getting started";
   $("#feed").innerHTML = GUIDE;
   $$(".vote").forEach((b) => b.remove());
@@ -362,17 +403,18 @@ function reset() {
   drawLinks();
 }
 
-function begin(id) {
+function begin(id, lang = "en") {
   reset();
   state.session = id;
+  setLang(lang);
   $("#composer").hidden = true;
   $("#waiting").hidden = true;
   $("#newBtn").hidden = false;
   $("#playbar").hidden = false;
-  $("#panelHead").textContent = "Key points";
-  $("#feed").innerHTML = '<div class="empty">One line per seat as the council talks. Click a seat to read its full card.</div>';
+  $("#panelHead").textContent = L("Key points", "נקודות מפתח");
+  $("#feed").innerHTML = `<div class="empty">${esc(L(...EMPTY_FEED))}</div>`;
   $("#stage").classList.add("live");
-  chairSays("The council is taking their seats", { dots: true });
+  chairSays(L("The council is taking their seats", "המועצה מתיישבת"), { dots: true });
 }
 
 function attach(id) {
@@ -384,7 +426,7 @@ function attach(id) {
     if (ev.type === "end") { es.close(); refreshUsage(); return; }
     if (ev.type === "delta") return; // seats speak from their finished cards
     if (ev.type === "usage") return refreshUsage();
-    if (ev.type === "seat_error") return toast(`${state.byKey[ev.seat].short} hit an error: ${ev.error}`);
+    if (ev.type === "seat_error") return toast(L(`${state.byKey[ev.seat].short} hit an error: ${ev.error}`, `${state.byKey[ev.seat].short}: שגיאה. ${ev.error}`));
     player.push(ev);
   };
   es.onerror = () => { /* the browser retries; the server replays from the start */ };
@@ -408,10 +450,11 @@ async function handle(ev) {
     case "phase": {
       state.wait = { phase: ev.phase, at: ev.at || Date.now() };
       setStep(STEP_OF[ev.phase] || "setup");
-      feedPhase(ev.label);
+      const label = state.lang === "he" ? PHASE_HE[ev.phase] || ev.label : ev.label;
+      feedPhase(label);
       const thinking = ["setup", "cruxes", "draft", "verdict"].includes(ev.phase);
       if (thinking || ev.phase === "skip3") {
-        chairSays(ev.label.replace(/^The Chair is /, "").replace(/^./, (c) => c.toUpperCase()), { dots: thinking });
+        chairSays(state.lang === "he" ? label : label.replace(/^The Chair is /, "").replace(/^./, (c) => c.toUpperCase()), { dots: thinking });
         await player.sleep(1400);
       }
       break;
@@ -424,12 +467,13 @@ async function handle(ev) {
     case "cruxes": await onCruxes(ev); break;
     case "draft": await onDraft(ev.draft); break;
     case "verdict": state.wait = null; onVerdict(ev); break;
-    case "error": state.wait = null; toast(`The council stopped: ${ev.error}`); chairSays(`The council stopped: ${ev.error}`); break;
+    case "error": state.wait = null; toast(L(`The council stopped: ${ev.error}`, `המועצה נעצרה: ${ev.error}`)); chairSays(L(`The council stopped: ${ev.error}`, `המועצה נעצרה: ${ev.error}`)); break;
   }
 }
 
 async function onSetup(ev) {
   if (ev.seats.some((k) => !state.byKey[k])) await refreshSeats(); // a seat added since the page loaded
+  setLang(langOf(ev.title));
   // seat the default board plus anyone this council called in; past the table's limit, only this council
   const both = [...new Set([...state.board, ...ev.seats])];
   renderSeats(both.length <= MAX_TABLE ? both : ev.seats);
@@ -449,9 +493,9 @@ async function onSetup(ev) {
     const pl = $(`#plate-${s.key}`);
     pl.classList.toggle("absent", absent);
     const w = ev.weights[s.key]?.weight || 1;
-    pl.title = `Weight ${w} of 3: ${ev.weights[s.key]?.reason || ""}`;
+    pl.title = L(`Weight ${w} of 3: `, `משקל ${w} מתוך 3: `) + (ev.weights[s.key]?.reason || "");
   }
-  chairSays(ev.title, { tag: ev.mode === "quick" ? "Quick council" : "Full council" });
+  chairSays(ev.title, { tag: ev.mode === "quick" ? L("Quick council", "מועצה מהירה") : L("Full council", "מועצה מלאה") });
 }
 
 function updateOptions(scores) {
@@ -470,14 +514,15 @@ function onRoundStart(round) {
   state.links = [];
   drawLinks();
   $("#cruxes").hidden = true;
-  chairSays(`${["", "Round 1: opening positions", "Round 2: the debate", "Round 3: the vote"][round]}`, { dots: true, tag: "The floor is open" });
+  chairSays(L(["", "Round 1: opening positions", "Round 2: the debate", "Round 3: the vote"][round], ["", "סבב 1: עמדות פתיחה", "סבב 2: הוויכוח", "סבב 3: ההצבעה"][round]), { dots: true, tag: L("The floor is open", "הבמה פתוחה") });
 }
 
 // ------------------------------------------------------------- talking
 const clean = (t) => String(t || "").replace(/\s*\((?:S\d+|source[^)]*)[^)]*\)/gi, "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
 
 function firstSentences(t, max) {
-  const parts = t.match(/[^.!?]+[.!?]+["”)]?\s*|[^.!?]+$/g) || [t];
+  // a sentence ends at . ! or ? followed by a space or the end, so "3.1" and "$3.5k" stay whole
+  const parts = t.match(/(?:[^.!?]|[.!?](?!["”)]?(?:\s|$)))+(?:[.!?]+["”)]?\s*|$)/g) || [t];
   let out = "";
   for (const p of parts) { if (out && (out + p).length > max) break; out += p; }
   return shorten(out.trim(), max + 40);
@@ -555,8 +600,14 @@ async function speak(key, text, { tag = "", target = null, sub = "" } = {}) {
   const words = text.split(" ").filter(Boolean);
   p.innerHTML = words.map((w) => `<span class="w">${esc(w)}</span> `).join("");
   const spans = $$(".w", p);
+  // with sound on, the voice sets the pace: words light up as they are spoken
+  let spoken = false;
+  if (sound.on && !sound.blocked && !player.fast) {
+    spoken = await sayAloud({ text, index: state.table.indexOf(key), lang: state.lang, speed: player.speed, spans, setShape: (sh) => setShape(key, sh) });
+    if (!spoken && sound.blocked) { updateSoundBtn(); toast(L("Click \"Turn on sound\" to hear the advisors.", "כדי לשמוע את היועצים, לחצו על \"להפעלת הקול\".")); }
+  }
   for (let i = 0; i < words.length; i++) {
-    if (player.fast) break;
+    if (player.fast || spoken) break;
     const w = words[i];
     spans[i].classList.add("on");
     const shapes = shapesFor(w.replace(/[^a-z]/gi, ""));
@@ -569,7 +620,7 @@ async function speak(key, text, { tag = "", target = null, sub = "" } = {}) {
   spans.forEach((s) => s.classList.add("on"));
   setShape(key, "base");
   $("#capSub").innerHTML = sub;
-  await player.sleep(1300);
+  await player.sleep(spoken ? 600 : 1300);
 }
 
 // idle blinking for everyone, so the room feels alive between lines
@@ -594,24 +645,24 @@ async function onSeatDone(ev) {
   const line = lineFor(round, parsed);
   let tag = ROUND_NAME[round], sub = "", target = null;
   if (round === 1) {
-    tag = `${stanceWord(parsed.stance)}${top ? ` · backs ${top.id} (${top.v}/10)` : ""}`;
+    tag = `${stanceWord(parsed.stance)}${top ? L(` · backs ${top.id} (${top.v}/10)`, ` · בעד ${top.id} (${top.v}/10)`) : ""}`;
   } else if (round === 2) {
     const tgt = parsed.disagreeWith ? state.byKey[parsed.disagreeWith] : null;
     if (tgt) {
       target = tgt.key;
-      tag = `Pushes back on ${tgt.short}`;
+      tag = L(`Pushes back on ${tgt.short}`, `ויכוח עם ${tgt.short}`);
       state.links = state.links.filter((l) => l.from !== seat);
       state.links.push({ from: seat, to: tgt.key });
       drawLinks();
     }
-    sub = /^yes/i.test(parsed.moved) ? "Changed position" : "";
+    sub = /^yes/i.test(parsed.moved) ? L("Changed position", "העמדה השתנתה") : "";
   } else {
     const v = parsed.vote || "endorse";
-    tag = `Votes ${v}`;
+    tag = L(`Votes ${v}`, `הצבעה: ${VOTE_HE[v] || v}`);
 
   }
   feedCard(round, seat, parsed);
-  await speak(seat, line || "I'll put it in my card.", { tag, target, sub });
+  await speak(seat, line || L("I'll put it in my card.", "הכול בכרטיס."), { tag, target, sub });
 
   const pl = $(`#plate-${seat}`);
   const chip = $(".chip", pl);
@@ -619,23 +670,24 @@ async function onSeatDone(ev) {
   chip.className = "chip";
   if (round === 3) {
     const v = parsed.vote || "endorse";
-    chip.textContent = v;
+    chip.textContent = L(v, VOTE_HE[v] || v);
     chip.classList.add(v);
     $(`#seat-${seat} .vote`)?.remove();
     const stamp = document.createElement("div");
     stamp.className = `vote ${v}`;
-    stamp.textContent = v.toUpperCase();
+    stamp.textContent = L(v.toUpperCase(), STAMP_HE[v] || v);
     $(`#seat-${seat}`).appendChild(stamp);
   } else chip.textContent = stanceWord(parsed.stance);
-  if (top) { const sc = $(".score", pl); sc.hidden = false; sc.textContent = `${top.id} ${top.v}`; sc.title = `Highest score: option ${top.id}`; }
+  if (top) { const sc = $(".score", pl); sc.hidden = false; sc.textContent = `${top.id} ${top.v}`; sc.title = L(`Highest score: option ${top.id}`, `הציון הגבוה: אפשרות ${top.id}`); }
   setSpeaker(null);
   void s;
 }
 
 function stanceWord(t = "") {
   const m = t.match(/strong yes|conditional yes|strong no|yes|no/i);
-  if (!m) return "Spoke";
+  if (!m) return L("Spoke", "עמדה");
   const w = m[0].toLowerCase();
+  if (state.lang === "he") return STANCE_HE[w];
   return w === "conditional yes" ? "Yes, if" : w[0].toUpperCase() + w.slice(1);
 }
 
@@ -651,11 +703,11 @@ async function onCruxes(ev) {
   $("#caption").hidden = true;
   const c = $("#cruxes");
   c.hidden = false;
-  c.innerHTML = `<div class="head">${ev.unanimous ? "Too much agreement. The Chair pushes back." : "What they're fighting about"}</div>` +
+  c.innerHTML = `<div class="head">${ev.unanimous ? L("Too much agreement. The Chair pushes back.", "יותר מדי הסכמה. היו״ר מבקש לבדוק את החלופה.") : L("What they're fighting about", "על מה הם מתווכחים")}</div>` +
     ev.cruxes.map((x, i) => `<div class="crux" style="animation-delay:${i * 0.18}s"><b>${esc(x.question)}</b><div class="sides">${x.sides.map((sd) => `<span class="side"><span class="faces">${sd.seats.filter((k) => state.byKey[k]).map(face).join("")}</span>${esc(shorten(sd.position, 48))}</span>`).join("")}</div></div>`).join("");
   const f = document.createElement("div");
   f.className = "feed-note";
-  f.innerHTML = `<b>The fight:</b> ${ev.cruxes.map((x) => esc(x.question)).join(" ")}`;
+  f.innerHTML = `<b>${L("The fight:", "המחלוקת:")}</b> ${ev.cruxes.map((x) => esc(x.question)).join(" ")}`;
   autoDir(c);
   setDir(f);
   feedAppend(f);
@@ -663,10 +715,10 @@ async function onCruxes(ev) {
 }
 
 async function onDraft(d) {
-  chairSays(`Proposal: ${d.label} on option ${d.option}. ${firstSentences(clean(d.recommendation), 140)}`, { tag: "Up for a vote" });
+  chairSays(L(`Proposal: ${d.label} on option ${d.option}. `, `הצעה: ${labelHe(d.label)}, אפשרות ${d.option}. `) + firstSentences(clean(d.recommendation), 140), { tag: L("Up for a vote", "להצבעה") });
   const f = document.createElement("div");
   f.className = "feed-note";
-  f.innerHTML = `<b>Up for a vote:</b> ${esc(d.label)} on option ${esc(d.option)}.`;
+  f.innerHTML = L(`<b>Up for a vote:</b> ${esc(d.label)} on option ${esc(d.option)}.`, `<b>להצבעה:</b> ${esc(labelHe(d.label))}, אפשרות ${esc(d.option)}.`);
   setDir(f);
   feedAppend(f);
   await player.sleep(4200);
@@ -711,7 +763,7 @@ function feedCard(round, seat, parsed) {
   d.dataset.round = round;
   const top = topOption(parsed.optionScores);
   const tgt = parsed.disagreeWith ? state.byKey[parsed.disagreeWith]?.short : "";
-  const what = round === 1 ? `${stanceWord(parsed.stance)}${top ? `, backs ${top.id}` : ""}` : round === 2 ? (tgt ? `vs ${tgt}` : "Debate") : `Votes ${parsed.vote || "endorse"}`;
+  const what = round === 1 ? `${stanceWord(parsed.stance)}${top ? L(`, backs ${top.id}`, `, בעד ${top.id}`) : ""}` : round === 2 ? (tgt ? L(`vs ${tgt}`, `מול ${tgt}`) : L("Debate", "ויכוח")) : L(`Votes ${parsed.vote || "endorse"}`, `הצבעה: ${VOTE_HE[parsed.vote || "endorse"] || parsed.vote}`);
   d.innerHTML = `<img class="av" src="${portrait(seat)}" alt=""><div><div class="h">${esc(s.short)}<span class="r">${esc(what)}</span></div><p>${esc(lineFor(round, parsed, 105))}</p></div>`;
   setDir($("p", d));
   feedAppend(d);
@@ -723,10 +775,10 @@ function openCard(seat, round) {
   const r = round || rounds[0];
   const c = state.cards[r]?.[seat];
   $("#cardBody").innerHTML = `
-    <div class="card-head"><img src="${portrait(seat)}" alt=""><div><div class="label">${esc(s.pillar)}</div><h3>${esc(s.name)}</h3><p class="muted" style="margin:0">Owns the question: ${esc(s.question)}</p></div></div>
-    ${rounds.length > 1 ? `<p style="margin:0 0 6px">${rounds.slice().reverse().map((x) => `<button class="ghost" data-r="${x}" style="margin-right:6px">${ROUND_NAME[x]}</button>`).join("")}</p>` : ""}
-    ${c ? `<pre>${esc(c.text)}</pre>${c.quotes.length ? `<ul class="qcheck">${c.quotes.map((q) => `<li class="${q.verified ? "" : "bad"}">"${esc(shorten(q.quote, 110))}" (${q.source}) ${q.verified ? "verified in the brain" : "not found in the brain"}</li>`).join("")}</ul>` : ""}` : `<p class="muted">This seat has not spoken yet.</p>`}
-    <p class="muted" style="font-size:12px">A simulated advisor built from ${esc(s.name)}'s public work. Not the person.</p>`;
+    <div class="card-head"><img src="${portrait(seat)}" alt=""><div><div class="label">${esc(L(s.pillar, pillarHe(s)))}</div><h3>${esc(s.name)}</h3><p class="muted" style="margin:0">${L("Owns the question: ", "השאלה של המושב: ")}${esc(L(s.question, questionHe(s)))}</p></div></div>
+    ${rounds.length > 1 ? `<p style="margin:0 0 6px">${rounds.slice().reverse().map((x) => `<button class="ghost" data-r="${x}" style="margin-inline-end:6px">${L(ROUND_NAME[x], ROUND_HE[x])}</button>`).join("")}</p>` : ""}
+    ${c ? `<pre>${esc(c.text)}</pre>${c.quotes.length ? `<ul class="qcheck">${c.quotes.map((q) => `<li class="${q.verified ? "" : "bad"}">"${esc(shorten(q.quote, 110))}" (${q.source}) ${q.verified ? L("verified in the brain", "אומת במקורות") : L("not found in the brain", "לא נמצא במקורות")}</li>`).join("")}</ul>` : ""}` : `<p class="muted">${L("This seat has not spoken yet.", "המושב הזה עוד לא דיבר.")}</p>`}
+    <p class="muted" style="font-size:12px">${L(`A simulated advisor built from ${esc(s.name)}'s public work. Not the person.`, `מושב מדומה שנבנה מהעבודה הפומבית של ${esc(s.name)}. לא האדם עצמו.`)}</p>`;
   autoDir($("#cardBody"));
   $$("#cardBody [data-r]").forEach((b) => b.addEventListener("click", () => openCard(seat, Number(b.dataset.r))));
   const dlg = $("#cardDialog");
@@ -755,51 +807,54 @@ function onVerdict(ev) {
   const seats = ev.seats;
   const mk = seatKey(v.minority.seat);
   const short = (t, n) => esc(shorten(clean(t || ""), n));
+  const vlabel = L(v.label, labelHe(v.label));
   const html = `
     <div class="v-top">
-      <div><div class="label">The council's verdict</div><span class="v-label ${labelClass(v.label)}">${esc(v.label)}</span></div>
-      <div class="actions"><button class="pill" type="button" data-pdf>Download PDF</button><button class="ghost" data-close>Back to the table</button></div>
+      <div><div class="label">${L("The council's verdict", "פסק הדין של המועצה")}</div><span class="v-label ${labelClass(v.label)}">${esc(vlabel)}</span></div>
+      <div class="actions"><button class="pill" type="button" data-pdf>${L("Download PDF", "הורדת PDF")}</button><button class="ghost" data-close>${L("Back to the table", "חזרה לשולחן")}</button></div>
     </div>
     <p class="v-call">${esc(v.call)}</p>
     <div class="v-grid">
-      <div class="v-sec"><h3>Scores</h3><div class="v-opts">${state.options.map((o) => `
+      <div class="v-sec"><h3>${L("Scores", "ציונים")}</h3><div class="v-opts">${state.options.map((o) => `
         <div class="opt ${o.id === v.recommended ? "lead" : ""}"><span class="id">${o.id}</span><span class="label">${esc(o.label)}</span><span class="val">${v.scores[o.id]?.score ?? "-"}</span><span class="bar"><i style="width:${(v.scores[o.id]?.score || 0) * 10}%"></i></span></div>`).join("")}</div>
-        <p class="v-meta">Confidence ${v.confidence ?? "-"}/10${v.votes ? ` · ${v.votes.endorse || 0} endorse, ${v.votes.amend || 0} amend, ${v.votes.dissent || 0} dissent` : ""}</p>
+        <p class="v-meta">${L("Confidence", "ביטחון")} ${v.confidence ?? "-"}/10${v.votes ? L(` · ${v.votes.endorse || 0} endorse, ${v.votes.amend || 0} amend, ${v.votes.dissent || 0} dissent`, ` · ${v.votes.endorse || 0} בעד, ${v.votes.amend || 0} בעד עם תיקון, ${v.votes.dissent || 0} נגד`) : ""}</p>
       </div>
-      <div class="v-sec"><h3>Why</h3><ul class="v-why">${v.why.slice(0, 3).map((w) => { const k = seatKey(w.seat); return `<li>${k ? `<img class="av" src="${portrait(k)}" alt="">` : ""}<span>${short(w.point, 150)}</span></li>`; }).join("")}</ul></div>
-      <div class="v-sec"><h3>Watch out</h3><div class="minority"><div class="who">${mk ? `<img class="av" src="${portrait(mk)}" alt="">` : ""}${esc(seatName(v.minority.seat))}</div><q>${short(v.minority.quote, 170)}</q></div></div>
-      <div class="v-sec"><h3>Next steps</h3><ul class="v-steps">${v.next_steps.slice(0, 3).map((n) => `<li><b>${esc(n.when)}</b> ${short(n.action, 120)}</li>`).join("")}</ul>
-        <p class="v-meta"><b>Kill it if:</b> ${short(v.kill_criteria, 140)}</p></div>
+      <div class="v-sec"><h3>${L("Why", "למה")}</h3><ul class="v-why">${v.why.slice(0, 3).map((w) => { const k = seatKey(w.seat); return `<li>${k ? `<img class="av" src="${portrait(k)}" alt="">` : ""}<span>${short(w.point, 150)}</span></li>`; }).join("")}</ul></div>
+      <div class="v-sec"><h3>${L("Watch out", "דעת המיעוט")}</h3><div class="minority"><div class="who">${mk ? `<img class="av" src="${portrait(mk)}" alt="">` : ""}${esc(seatName(v.minority.seat))}</div><q>${short(v.minority.quote, 170)}</q></div></div>
+      <div class="v-sec"><h3>${L("Next steps", "הצעדים הבאים")}</h3><ul class="v-steps">${v.next_steps.slice(0, 3).map((n) => `<li><b>${esc(n.when)}</b> ${short(n.action, 120)}</li>`).join("")}</ul>
+        <p class="v-meta"><b>${L("Kill it if:", "עוצרים אם:")}</b> ${short(v.kill_criteria, 140)}</p></div>
     </div>
-    <details class="v-more"><summary>Full detail</summary>
+    <details class="v-more"><summary>${L("Full detail", "כל הפרטים")}</summary>
       <div class="v-grid">
-        <div class="v-sec"><h3>Where they fought</h3><ul>${v.fights.map((f) => `<li><b>${esc(f.crux)}</b> ${esc(f.story)}</li>`).join("")}</ul></div>
-        <div class="v-sec"><h3>Conditions</h3><ol>${v.conditions.map((c) => `<li>${esc(c)}</li>`).join("")}</ol></div>
-        <div class="v-sec v-wide"><h3>Scorecard</h3>
-          <table class="scorecard"><thead><tr><th>Seat</th><th>Weight</th>${state.options.map((o) => `<th>${o.id}</th>`).join("")}<th>Their line</th></tr></thead><tbody>
+        <div class="v-sec"><h3>${L("Where they fought", "איפה התווכחו")}</h3><ul>${v.fights.map((f) => `<li><b>${esc(f.crux)}</b> ${esc(f.story)}</li>`).join("")}</ul></div>
+        <div class="v-sec"><h3>${L("Conditions", "תנאים")}</h3><ol>${v.conditions.map((c) => `<li>${esc(c)}</li>`).join("")}</ol></div>
+        <div class="v-sec v-wide"><h3>${L("Scorecard", "טבלת הציונים")}</h3>
+          <table class="scorecard"><thead><tr><th>${L("Seat", "מושב")}</th><th>${L("Weight", "משקל")}</th>${state.options.map((o) => `<th>${o.id}</th>`).join("")}<th>${L("Their line", "השורה")}</th></tr></thead><tbody>
           ${seats.map((x) => { const s = state.byKey[x.key]; return `<tr><td><span class="who"><img class="av" src="${portrait(x.key)}" alt="">${esc(s.short)}</span></td><td class="n">${x.weight}</td>${state.options.map((o) => `<td class="n">${x.optionScores?.[o.id] ?? "-"}</td>`).join("")}<td class="line">${short(x.oneLine, 150)}</td></tr>`; }).join("")}
           </tbody></table>
-          <p class="muted" style="font-size:11.5px;margin-top:8px">Weighted by how much each pillar matters here. ${state.options.map((o) => `${o.id}: ${esc(v.scores[o.id]?.math || "")}`).join(" · ")}</p></div>
-        <div class="v-sec"><h3>Cheapest test</h3><p>${esc(v.cheapest_test)}</p><h3>Revisit</h3><p>${esc(v.revisit)}</p></div>
-        <div class="v-sec"><h3>The strongest objection in full</h3><p>${esc(v.minority.quote)}</p><p class="muted">For this to be right: ${esc(v.minority.would_have_to_be_true)}</p></div>
-        ${v.amendments?.length ? `<div class="v-sec v-wide"><h3>Amendments</h3><ul>${v.amendments.map((a) => `<li><b>${esc(seatName(a.seat))}:</b> ${esc(a.amendment)} <span class="tag">${a.adopted ? "Adopted" : "Not adopted"}: ${esc(a.reason)}</span></li>`).join("")}</ul></div>` : ""}
+          <p class="muted" style="font-size:11.5px;margin-top:8px">${L("Weighted by how much each pillar matters here.", "משוקלל לפי כמה כל תחום חשוב להחלטה הזאת.")} <span dir="ltr">${state.options.map((o) => `${o.id}: ${esc(v.scores[o.id]?.math || "")}`).join(" · ")}</span></p></div>
+        <div class="v-sec"><h3>${L("Cheapest test", "המבחן הזול ביותר")}</h3><p>${esc(v.cheapest_test)}</p><h3>${L("Revisit", "חוזרים להחלטה")}</h3><p>${esc(v.revisit)}</p></div>
+        <div class="v-sec"><h3>${L("The strongest objection in full", "ההתנגדות החזקה ביותר, במלואה")}</h3><p>${esc(v.minority.quote)}</p><p class="muted">${L("For this to be right:", "כדי שזה יהיה נכון:")} ${esc(v.minority.would_have_to_be_true)}</p></div>
+        ${v.amendments?.length ? `<div class="v-sec v-wide"><h3>${L("Amendments", "תיקונים")}</h3><ul>${v.amendments.map((a) => `<li><b>${esc(seatName(a.seat))}:</b> ${esc(a.amendment)} <span class="tag">${a.adopted ? L("Adopted", "אומץ") : L("Not adopted", "לא אומץ")}: ${esc(a.reason)}</span></li>`).join("")}</ul></div>` : ""}
       </div>
     </details>
-    <div class="v-foot"><span class="muted">${esc(v.disclaimer)}</span><button class="ghost" data-close>Back to the table</button></div>`;
+    <div class="v-foot"><span class="muted">${esc(L(v.disclaimer, DISCLAIMER_HE))}</span><button class="ghost" data-close>${L("Back to the table", "חזרה לשולחן")}</button></div>`;
   $("#verdictBody").innerHTML = html;
   autoDir($("#verdictBody"));
   const plate = $("#plate");
   plate.hidden = false;
-  plate.innerHTML = `<div class="label">The council's verdict</div><span class="v-label ${labelClass(v.label)}">${esc(v.label)}</span><p>${esc(firstSentences(clean(v.call), 150))}</p><div class="row"><button type="button" id="plateOpen">Read the verdict</button><button type="button" data-pdf>Download PDF</button><button type="button" class="alt" id="plateReplay">Replay this council</button></div>`;
+  plate.innerHTML = `<div class="label">${L("The council's verdict", "פסק הדין של המועצה")}</div><span class="v-label ${labelClass(v.label)}">${esc(vlabel)}</span><p>${esc(firstSentences(clean(v.call), 150))}</p><div class="row"><button type="button" id="plateOpen">${L("Read the verdict", "לפסק הדין המלא")}</button><button type="button" data-pdf>${L("Download PDF", "הורדת PDF")}</button><button type="button" class="alt" id="plateReplay">${L("Replay this council", "לצפות שוב")}</button></div>`;
   autoDir(plate);
   $("#plateOpen").addEventListener("click", () => ($("#verdictSheet").hidden = false));
   $("#plateReplay").addEventListener("click", () => replay(state.session));
   $("#playbar").hidden = true;
   const f = document.createElement("div");
   f.className = "feed-note";
-  f.innerHTML = `<b>Verdict: ${esc(v.label)}.</b> ${esc(firstSentences(clean(v.call), 160))}`;
+  f.innerHTML = `<b>${L("Verdict", "פסק הדין")}: ${esc(vlabel)}.</b> ${esc(firstSentences(clean(v.call), 160))}`;
   setDir(f);
   feedAppend(f);
+  // the Chair reads the call out loud
+  if (sound.on && !sound.blocked && !player.fast) sayAloud({ text: `${vlabel}. ${firstSentences(clean(v.call), 220)}`, index: state.table.length, lang: state.lang, speed: player.speed });
   setTimeout(() => { if (state.verdict === ev) $("#verdictSheet").hidden = false; }, 1600);
 }
 
@@ -815,7 +870,7 @@ async function openHistory() {
 
 async function replay(id) {
   const j = await fetch(`/api/sessions/${encodeURIComponent(id)}`).then((x) => x.json());
-  begin(id);
+  begin(id, langOf(j.title || j.events?.find((e) => e.type === "setup")?.title));
   state.replaying = true;
   for (const ev of j.events) {
     if (["delta", "usage", "seat_error", "end"].includes(ev.type)) continue;
@@ -827,8 +882,22 @@ async function replay(id) {
 // A live council goes quiet for minutes while the seats write in parallel. Instead of a
 // frozen table, say what is happening, how long it has been, and what each seat is weighing.
 const SAME_TIME = "The advisors all write at the same time in Claude Code. Their lines play here as soon as the round is in.";
+const SAME_TIME_HE = "כל היועצים כותבים במקביל ב-Claude Code. השורות שלהם יתנגנו כאן ברגע שהסבב נגמר.";
 function waitCopy(phase) {
   const n = state.setup?.mode === "quick" ? 2 : 3;
+  if (state.lang === "he") {
+    const last = ["שלב אחרון", "היו״ר סופר את הציונים וכותב את פסק הדין.", "כשהוא נוחת, אפשר להוריד אותו כ-PDF."];
+    return {
+      setup: ["עורכים את השולחן", "היו״ר מושיב את המועצה.", ""],
+      round1: [`סבב 1 מתוך ${n}`, "היועצים כותבים את עמדות הפתיחה.", SAME_TIME_HE],
+      round2: [`סבב 2 מתוך ${n}`, "היועצים קוראים את הפתיחות של האחרים ומשיבים.", SAME_TIME_HE],
+      round3: [`סבב 3 מתוך ${n}`, "היועצים מצביעים על ההצעה של היו״ר.", SAME_TIME_HE],
+      cruxes: ["בין הסבבים", "היו״ר קורא את הפתיחות ומאתר איפה יש מחלוקת.", "המחלוקת תופיע כאן, ואז מתחיל הוויכוח."],
+      draft: ["בין הסבבים", "היו״ר הופך את הוויכוח להצעה להצבעה.", "אחר כך כל יועץ מצביע עליה."],
+      skip3: last,
+      verdict: last,
+    }[phase] || ["עובדים", "המועצה עובדת.", ""];
+  }
   return {
     setup: ["Setting the table", "The Chair is seating the council.", ""],
     round1: ["Round 1 of " + n, "The advisors are writing their opening positions.", SAME_TIME],
@@ -889,7 +958,9 @@ function tickWait() {
       const s = state.byKey[pending[state.museIdx]];
       muse.classList.add("fade");
       setTimeout(() => {
-        muse.innerHTML = "<b>" + esc(s.short) + "</b> is weighing: " + esc(s.question.replace(/^./, (c) => c.toLowerCase())) + (done ? " · " + done + " of " + seats.length + " in" : "");
+        muse.innerHTML = state.lang === "he"
+          ? "<b>" + esc(s.short) + "</b>: " + esc(questionHe(s)) + (done ? " · " + done + " מתוך " + seats.length + " סיימו" : "")
+          : "<b>" + esc(s.short) + "</b> is weighing: " + esc(s.question.replace(/^./, (c) => c.toLowerCase())) + (done ? " · " + done + " of " + seats.length + " in" : "");
         muse.classList.remove("fade");
         $$(".seat").forEach((el) => el.classList.toggle("musing", el.dataset.seat === s.key));
       }, 300);
@@ -913,7 +984,7 @@ async function savePdf(btn) {
   const id = btn.dataset.pdf;
   btn.disabled = true;
   const old = btn.textContent;
-  btn.textContent = "Making PDF...";
+  btn.textContent = L("Making PDF...", "מכין PDF...");
   try {
     let setup = state.setup, verdict = state.verdict;
     if (id) { // a past session from the history list
@@ -921,15 +992,39 @@ async function savePdf(btn) {
       setup = j.events.find((e) => e.type === "setup");
       verdict = [...j.events].reverse().find((e) => e.type === "verdict");
     }
-    if (!setup || !verdict) throw new Error("This council has no verdict yet.");
-    await downloadVerdictPdf({ setup, verdict, byKey: state.byKey, id: id || state.session });
+    if (!setup || !verdict) throw new Error(L("This council has no verdict yet.", "למועצה הזאת עוד אין פסק דין."));
+    if (isRtl(setup.title)) await rtlPdf(id || state.session, setup.title);
+    else await downloadVerdictPdf({ setup, verdict, byKey: state.byKey, id: id || state.session });
   } catch (e) {
     console.error(e);
-    toast("Couldn't make the PDF: " + (e.message || e));
+    toast(L("Couldn't make the PDF: ", "לא הצלחתי להכין את ה-PDF: ") + (e.message || e));
   } finally {
     btn.disabled = false;
     btn.textContent = old;
   }
+}
+
+// The PDF library the room uses for English cannot lay out Hebrew, so a right-to-left council's
+// report is a web page: the server prints it to a PDF with the Chrome on this computer. Without
+// Chrome, the page opens in the print dialog instead, where "Save as PDF" makes the same file.
+async function rtlPdf(id, title) {
+  const base = `/api/sessions/${encodeURIComponent(id)}`;
+  const r = await fetch(`${base}/pdf`).catch(() => null);
+  if (r?.ok) {
+    const url = URL.createObjectURL(await r.blob());
+    const a = Object.assign(document.createElement("a"), { href: url, download: `Roast Room - ${String(title || id).replace(/[\\/:*?"<>|]+/g, "").slice(0, 80)}.pdf` });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return;
+  }
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;left:-9999px";
+  frame.src = `${base}/report.html`;
+  frame.onload = () => setTimeout(() => { frame.contentWindow.print(); setTimeout(() => frame.remove(), 60000); }, 600);
+  document.body.appendChild(frame);
+  toast(L("Choose \"Save as PDF\" in the print window.", "בחלון ההדפסה בוחרים \"שמירה כ-PDF\"."));
 }
 
 // ------------------------------------------------------------- misc

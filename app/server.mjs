@@ -6,6 +6,8 @@ import { loadRoster, BOARD } from "./lib/seats.mjs";
 import { startCouncil, getSession, subscribe, listSaved, loadSaved, MODELS } from "./lib/council.mjs";
 import { usage } from "./lib/anthropic.mjs";
 import * as watch from "./lib/watch.mjs";
+import { reportHtml } from "./lib/report.mjs";
+import { printToPdf } from "./lib/print.mjs";
 
 const PORT = Number(process.env.PORT) || 4730;
 const PUBLIC = path.join(APP_ROOT, "public");
@@ -21,6 +23,12 @@ watch.startWatching();
 function send(res, code, body, type = "application/json") {
   res.writeHead(code, { "content-type": type, "cache-control": "no-store" });
   res.end(typeof body === "string" ? body : JSON.stringify(body));
+}
+
+// a saved council, or one that is still landing in sessions/
+function sessionJson(id) {
+  const x = watch.getLive(id);
+  return loadSaved(id) || (x && { id, title: x.title, mode: x.mode, status: x.status, events: x.events });
 }
 
 async function readJson(req) {
@@ -64,10 +72,25 @@ const server = http.createServer(async (req, res) => {
       const apiRunning = running && getSession(running)?.status === "running" ? running : null;
       return send(res, 200, { sessions: all, running: apiRunning, live: watch.runningId() });
     }
+    // the verdict report as a page, and that page printed to a PDF (how a Hebrew council gets its PDF)
+    const rep = p.match(/^\/api\/sessions\/([^/]+)\/(report\.html|pdf)$/);
+    if (rep) {
+      const id = decodeURIComponent(rep[1]);
+      const j = sessionJson(id);
+      const html = j && reportHtml(j, loadRoster());
+      if (!html) return send(res, 404, { error: "This council has no verdict yet." });
+      if (rep[2] === "report.html") return send(res, 200, html, TYPES[".html"]);
+      try {
+        const pdf = await printToPdf(`http://127.0.0.1:${PORT}/api/sessions/${encodeURIComponent(id)}/report.html`);
+        res.writeHead(200, { "content-type": "application/pdf", "content-disposition": `attachment; filename="roast-room-verdict.pdf"; filename*=UTF-8''${encodeURIComponent(`Roast Room - ${j.title || id}.pdf`)}`, "cache-control": "no-store" });
+        return res.end(pdf);
+      } catch (e) {
+        return send(res, e.code === "NO_CHROME" ? 501 : 500, { error: String(e.message || e) });
+      }
+    }
     if (p.startsWith("/api/sessions/")) {
       const id = decodeURIComponent(p.split("/").pop());
-      const x = watch.getLive(id);
-      const j = loadSaved(id) || (x && { id, title: x.title, mode: x.mode, status: x.status, events: x.events });
+      const j = sessionJson(id);
       return j ? send(res, 200, j) : send(res, 404, { error: "not found" });
     }
     // static

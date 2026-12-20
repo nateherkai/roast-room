@@ -16,8 +16,8 @@
   --go: #3fcf8e;
   --amend: #ff9025;
   --dissent: #ff5a4f;
-  --font-display: "Montserrat", "Helvetica Neue", Arial, sans-serif;
-  --font-text: "Montserrat", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Montserrat", "Rubik", "Helvetica Neue", Arial, sans-serif;
+  --font-text: "Montserrat", "Rubik", "Helvetica Neue", Arial, sans-serif;
   --track-head: -0.04em;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --r: 14px;
@@ -235,7 +235,7 @@ button { font: inherit; cursor: pointer; }
 .cap-av img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
 .cap-av.chair img { width: 70%; height: 70%; object-fit: contain; }
 .cap-who { font: 600 15px/1.1 var(--font-display); color: var(--ink); }
-.cap-tag { margin-left: auto; font-size: 10.5px; color: var(--ink-mute); font-weight: 600; text-align: right; text-transform: uppercase; letter-spacing: .1em; }
+.cap-tag { margin-inline-start: auto; font-size: 10.5px; color: var(--ink-mute); font-weight: 600; text-align: end; text-transform: uppercase; letter-spacing: .1em; }
 .cap-text { margin: 0; font: 500 clamp(16px, 1.5vw, 20px)/1.45 var(--font-display); color: var(--ink); letter-spacing: -0.02em; min-height: 3em; }
 .cap-text .w { opacity: .14; transition: opacity .12s; }
 .cap-text .w.on { opacity: 1; }
@@ -274,6 +274,10 @@ button { font: inherit; cursor: pointer; }
 .speed button[aria-pressed="true"] { background: #ffffff; color: #07121c; }
 .skip { color: var(--ink-soft); border: 1px solid var(--hairline-strong); }
 .skip:hover, .speed button:hover { color: var(--ink); }
+.sound[aria-pressed="false"] { color: var(--ink-mute); border-style: dashed; }
+
+/* Hebrew councils: Hebrew letters lose the tracking that suits Latin capitals */
+.he .label, .he .cap-tag, .he .feed-phase, .he .stepper li, .he .v-label, .he .vote { letter-spacing: 0; }
 
 /* ---------------- side panel ---------------- */
 .panel { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r); position: sticky; top: 72px; max-height: calc(100vh - 92px); display: flex; flex-direction: column; overflow: hidden; }
@@ -289,7 +293,7 @@ button { font: inherit; cursor: pointer; }
 .feed-card:hover { border-color: var(--accent); }
 .feed-card .h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; color: var(--ink); }
 .av { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; background: var(--surface-3); flex: none; border: 1px solid var(--hairline-strong); }
-.feed-card .h .r { margin-left: auto; font-size: 11px; color: var(--ink-mute); font-weight: 500; }
+.feed-card .h .r { margin-inline-start: auto; font-size: 11px; color: var(--ink-mute); font-weight: 500; }
 .feed-card p { margin: 7px 0 0; font-size: 13px; color: var(--ink-soft); }
 .feed-card .q { font-size: 11.5px; color: var(--ink-mute); margin-top: 6px; }
 .feed-note { font-size: 13px; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 12px; padding: 10px 12px; color: var(--ink-soft); }
@@ -339,7 +343,7 @@ button { font: inherit; cursor: pointer; }
 .v-wide { grid-column: 1 / -1; }
 .v-opts { display: grid; gap: 10px; }
 .scorecard { width: 100%; border-collapse: collapse; font-size: 13px; }
-.scorecard th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--ink-mute); padding: 6px; border-bottom: 1px solid var(--hairline); }
+.scorecard th { text-align: start; font-size: 11.5px; font-weight: 600; color: var(--ink-mute); padding: 6px; border-bottom: 1px solid var(--hairline); }
 .scorecard td { padding: 8px 6px; border-bottom: 1px solid var(--hairline); vertical-align: middle; color: var(--ink-soft); }
 .scorecard td.n { font: 600 15px/1 var(--font-display); text-align: center; color: var(--ink); }
 .scorecard .who { display: flex; gap: 8px; align-items: center; font-weight: 600; white-space: nowrap; color: var(--ink); }
@@ -427,7 +431,7 @@ button { font: inherit; cursor: pointer; }
 .nameplate small, .nameplate .pips { display: none !important; }
 
 /* ---------------- waiting between steps (live councils) ---------------- */
-.waitcard { width: 100%; text-align: left; animation: rise .35s var(--ease-out) both; display: grid; gap: 8px; }
+.waitcard { width: 100%; text-align: start; animation: rise .35s var(--ease-out) both; display: grid; gap: 8px; }
 .wc-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .wc-step { display: inline-flex; align-items: center; gap: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-mute); }
 .wc-step::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: bob 1.6s infinite ease-in-out; }

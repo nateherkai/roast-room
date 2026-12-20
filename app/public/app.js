@@ -4,6 +4,18 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// A council can be written in Hebrew or Arabic. Each block of council text takes its direction from
+// the letters it holds, not from its first character, so a Hebrew line that opens with an option
+// letter ("A, ...") still reads right to left. The room's own English labels keep their direction.
+const RTL_LETTERS = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/g;
+const isRtl = (t = "") => { const n = (String(t).match(RTL_LETTERS) || []).length; return n > 0 && n >= (String(t).match(/[a-z]/gi) || []).length; };
+function setDir(el, text = el?.textContent) {
+  if (!el) return;
+  if (isRtl(text)) el.dir = "rtl"; else el.removeAttribute("dir");
+}
+const DIR_BLOCKS = "p, ul, ol, li, q, pre, td, .opt, .crux, .v-foot > span";
+function autoDir(root) { if (root) root.querySelectorAll(DIR_BLOCKS).forEach((el) => setDir(el)); }
+
 const SAMPLES = [
   ["Raise my prices?", "I run a coaching business doing $30k a month with 15 active clients at $2,000 each. I want to raise the price to $3,500. Options: raise for everyone now, raise for new clients only, or keep $2,000. Close rate is about 50% on sales calls. I'm leaning toward raising for everyone because I'm underpaid."],
   ["First salesperson?", "I'm a solo founder of a B2B SaaS at $25k MRR growing 5% a month. I do every sales call myself (about 20 hours a week) and I'm burning out. Should I hire a full-time account executive at $120k base, hire a part-time commission-only closer, or keep selling myself for six more months? I have $150k in the bank."],
@@ -144,9 +156,15 @@ function typeIn(el) {
   if (!el) return;
   const text = el.textContent;
   el.classList.add("typein");
-  // characters sit inside a nowrap span per word, so lines only break between words
+  setDir(el, text);
   let i = 0;
-  el.innerHTML = text.split(" ").map((word) => `<span class="wd">${[...word].map((c) => `<span class="ch" style="animation-delay:${i++ * 22}ms">${esc(c)}</span>`).join("")}</span>`).join(" ");
+  if (el.dir === "rtl") {
+    // a box per letter would lay Hebrew out left to right, so right-to-left titles arrive a word at a time
+    el.innerHTML = text.split(" ").map((word) => `<span class="rw" style="animation-delay:${i++ * 70}ms">${esc(word)}</span>`).join(" ");
+  } else {
+    // characters sit inside a nowrap span per word, so lines only break between words
+    el.innerHTML = text.split(" ").map((word) => `<span class="wd">${[...word].map((c) => `<span class="ch" style="animation-delay:${i++ * 22}ms">${esc(c)}</span>`).join("")}</span>`).join(" ");
+  }
   el.setAttribute("aria-label", text);
 }
 
@@ -419,10 +437,12 @@ async function onSetup(ev) {
   state.weights = ev.weights;
   state.active = ev.seats;
   $("#topic").hidden = false;
+  setDir($("#topic"), ev.title);
   $("#topicTitle").textContent = ev.title;
   typeIn($("#topicTitle"));
   $("#options").innerHTML = ev.options.map((o) => `
     <div class="opt" data-opt="${o.id}"><span class="id">${o.id}</span><span class="label">${esc(o.label)}</span><span class="val">-</span><span class="bar"><i></i></span></div>`).join("");
+  autoDir($("#options"));
   for (const s of state.table.map((k) => state.byKey[k])) {
     const absent = !ev.seats.includes(s.key);
     $(`#seat-${s.key}`).classList.toggle("absent", absent);
@@ -519,6 +539,7 @@ function chairSays(text, { dots = false, tag = "" } = {}) {
   $("#capTag").textContent = tag;
   const p = $("#capText");
   p.className = "cap-text chair";
+  setDir(p, text);
   p.innerHTML = esc(text) + (dots ? '<span class="dots"><i></i><i></i><i></i></span>' : "");
   $("#capSub").textContent = "";
 }
@@ -530,6 +551,7 @@ async function speak(key, text, { tag = "", target = null, sub = "" } = {}) {
   $("#capSub").textContent = "";
   const p = $("#capText");
   p.className = "cap-text";
+  setDir(p, text);
   const words = text.split(" ").filter(Boolean);
   p.innerHTML = words.map((w) => `<span class="w">${esc(w)}</span> `).join("");
   const spans = $$(".w", p);
@@ -634,6 +656,8 @@ async function onCruxes(ev) {
   const f = document.createElement("div");
   f.className = "feed-note";
   f.innerHTML = `<b>The fight:</b> ${ev.cruxes.map((x) => esc(x.question)).join(" ")}`;
+  autoDir(c);
+  setDir(f);
   feedAppend(f);
   await player.sleep(3500 + 1800 * ev.cruxes.length);
 }
@@ -643,6 +667,7 @@ async function onDraft(d) {
   const f = document.createElement("div");
   f.className = "feed-note";
   f.innerHTML = `<b>Up for a vote:</b> ${esc(d.label)} on option ${esc(d.option)}.`;
+  setDir(f);
   feedAppend(f);
   await player.sleep(4200);
 }
@@ -688,6 +713,7 @@ function feedCard(round, seat, parsed) {
   const tgt = parsed.disagreeWith ? state.byKey[parsed.disagreeWith]?.short : "";
   const what = round === 1 ? `${stanceWord(parsed.stance)}${top ? `, backs ${top.id}` : ""}` : round === 2 ? (tgt ? `vs ${tgt}` : "Debate") : `Votes ${parsed.vote || "endorse"}`;
   d.innerHTML = `<img class="av" src="${portrait(seat)}" alt=""><div><div class="h">${esc(s.short)}<span class="r">${esc(what)}</span></div><p>${esc(lineFor(round, parsed, 105))}</p></div>`;
+  setDir($("p", d));
   feedAppend(d);
 }
 
@@ -701,6 +727,7 @@ function openCard(seat, round) {
     ${rounds.length > 1 ? `<p style="margin:0 0 6px">${rounds.slice().reverse().map((x) => `<button class="ghost" data-r="${x}" style="margin-right:6px">${ROUND_NAME[x]}</button>`).join("")}</p>` : ""}
     ${c ? `<pre>${esc(c.text)}</pre>${c.quotes.length ? `<ul class="qcheck">${c.quotes.map((q) => `<li class="${q.verified ? "" : "bad"}">"${esc(shorten(q.quote, 110))}" (${q.source}) ${q.verified ? "verified in the brain" : "not found in the brain"}</li>`).join("")}</ul>` : ""}` : `<p class="muted">This seat has not spoken yet.</p>`}
     <p class="muted" style="font-size:12px">A simulated advisor built from ${esc(s.name)}'s public work. Not the person.</p>`;
+  autoDir($("#cardBody"));
   $$("#cardBody [data-r]").forEach((b) => b.addEventListener("click", () => openCard(seat, Number(b.dataset.r))));
   const dlg = $("#cardDialog");
   if (!dlg.open) dlg.showModal();
@@ -760,15 +787,18 @@ function onVerdict(ev) {
     </details>
     <div class="v-foot"><span class="muted">${esc(v.disclaimer)}</span><button class="ghost" data-close>Back to the table</button></div>`;
   $("#verdictBody").innerHTML = html;
+  autoDir($("#verdictBody"));
   const plate = $("#plate");
   plate.hidden = false;
   plate.innerHTML = `<div class="label">The council's verdict</div><span class="v-label ${labelClass(v.label)}">${esc(v.label)}</span><p>${esc(firstSentences(clean(v.call), 150))}</p><div class="row"><button type="button" id="plateOpen">Read the verdict</button><button type="button" data-pdf>Download PDF</button><button type="button" class="alt" id="plateReplay">Replay this council</button></div>`;
+  autoDir(plate);
   $("#plateOpen").addEventListener("click", () => ($("#verdictSheet").hidden = false));
   $("#plateReplay").addEventListener("click", () => replay(state.session));
   $("#playbar").hidden = true;
   const f = document.createElement("div");
   f.className = "feed-note";
   f.innerHTML = `<b>Verdict: ${esc(v.label)}.</b> ${esc(firstSentences(clean(v.call), 160))}`;
+  setDir(f);
   feedAppend(f);
   setTimeout(() => { if (state.verdict === ev) $("#verdictSheet").hidden = false; }, 1600);
 }
@@ -777,7 +807,7 @@ function onVerdict(ev) {
 async function openHistory() {
   const { sessions } = await fetch("/api/sessions").then((x) => x.json());
   $("#historyList").innerHTML = sessions.length
-    ? sessions.map((s) => `<li><button data-id="${esc(s.id)}"><b>${esc(s.title)}</b><small>${esc(s.id.slice(0, 10))} · ${esc(s.mode)} · ${esc(s.status)}</small></button>${s.status === "done" ? `<button class="pdf" type="button" data-pdf="${esc(s.id)}" title="Download the verdict as a PDF">PDF</button>` : ""}</li>`).join("")
+    ? sessions.map((s) => `<li><button data-id="${esc(s.id)}"${isRtl(s.title) ? ' dir="rtl"' : ""}><b>${esc(s.title)}</b><small>${esc(s.id.slice(0, 10))} · ${esc(s.mode)} · ${esc(s.status)}</small></button>${s.status === "done" ? `<button class="pdf" type="button" data-pdf="${esc(s.id)}" title="Download the verdict as a PDF">PDF</button>` : ""}</li>`).join("")
     : '<li class="muted">No sessions yet. Convene the council once and it shows up here.</li>';
   $$("#historyList button[data-id]").forEach((b) => b.addEventListener("click", () => { $("#historyDialog").close(); replay(b.dataset.id); }));
   $("#historyDialog").showModal();

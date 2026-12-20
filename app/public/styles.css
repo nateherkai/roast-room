@@ -85,7 +85,7 @@ button { font: inherit; cursor: pointer; }
 .opt .label { color: var(--ink-soft); line-height: 1.3; font-weight: 400; font-size: 13px; text-transform: none; letter-spacing: 0; }
 .opt .bar { grid-column: 2; height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; margin-top: -4px; }
 .opt .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .9s var(--ease-out); }
-.opt .val { grid-row: 1 / span 2; grid-column: 3; font: 600 18px/1 var(--font-display); text-align: right; color: var(--ink); }
+.opt .val { grid-row: 1 / span 2; grid-column: 3; font: 600 18px/1 var(--font-display); text-align: end; color: var(--ink); }
 
 /* ---------------- layout ---------------- */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; padding: 16px 24px 28px; align-items: start; }
@@ -229,7 +229,7 @@ button { font: inherit; cursor: pointer; }
 .convene:hover { background: #e6edf5; }
 .convene:disabled { opacity: .6; cursor: progress; }
 
-.caption { width: 100%; text-align: left; animation: rise .35s var(--ease-out) both; }
+.caption { width: 100%; text-align: start; animation: rise .35s var(--ease-out) both; }
 .cap-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .cap-av { width: 34px; height: 34px; border-radius: 50%; overflow: hidden; background: var(--surface-3); flex: none; display: grid; place-items: center; border: 1px solid var(--hairline-strong); }
 .cap-av img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
@@ -241,12 +241,12 @@ button { font: inherit; cursor: pointer; }
 .cap-text .w.on { opacity: 1; }
 .cap-text.chair { color: var(--ink-soft); font-weight: 400; }
 .cap-sub { margin-top: 8px; font-size: 12.5px; color: var(--ink-mute); min-height: 1em; }
-.dots { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.dots { display: inline-flex; gap: 4px; margin-inline-start: 6px; vertical-align: middle; }
 .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: bob 1.1s infinite ease-in-out; }
 .dots i:nth-child(2) { animation-delay: .15s; }
 .dots i:nth-child(3) { animation-delay: .3s; }
 
-.cruxes { display: grid; gap: 8px; width: 100%; text-align: left; }
+.cruxes { display: grid; gap: 8px; width: 100%; text-align: start; }
 .cruxes .head { font: 600 15px/1.25 var(--font-display); color: var(--ink); }
 .cruxes .note { font-size: 13px; color: var(--ink-soft); margin-top: -2px; }
 .crux { background: rgba(8, 10, 14, .7); border: 1px solid var(--hairline-strong); border-radius: 12px; padding: 9px 12px; animation: rise .5s var(--ease-out) both; }
@@ -254,7 +254,7 @@ button { font: inherit; cursor: pointer; }
 .crux .sides { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .crux .side { font-size: 12px; color: var(--ink-soft); display: flex; align-items: center; gap: 6px; }
 .crux .faces { display: inline-flex; }
-.crux .faces img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; margin-right: -6px; border: 1.5px solid var(--surface); background: var(--surface-3); }
+.crux .faces img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; margin-inline-end: -6px; border: 1.5px solid var(--surface); background: var(--surface-3); }
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
 
 .plate { display: grid; gap: 10px; justify-items: center; width: 100%; text-align: center; animation: rise .6s var(--ease-out) both; }
@@ -294,10 +294,10 @@ button { font: inherit; cursor: pointer; }
 .feed-card .q { font-size: 11.5px; color: var(--ink-mute); margin-top: 6px; }
 .feed-note { font-size: 13px; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 12px; padding: 10px 12px; color: var(--ink-soft); }
 .feed-note b { color: var(--ink); font-weight: 600; }
-.feed-note ul { margin: 6px 0 0; padding-left: 18px; }
+.feed-note ul { margin: 6px 0 0; padding-inline-start: 18px; }
 .brief-block h4 { margin: 12px 0 4px; font: 600 14px/1.2 var(--font-display); color: var(--ink); }
 .brief-block p, .brief-block li { font-size: 13.5px; color: var(--ink-soft); margin: 0 0 4px; }
-.brief-block ul { padding-left: 18px; margin: 0; }
+.brief-block ul { padding-inline-start: 18px; margin: 0; }
 .wtable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .wtable td { padding: 6px 4px; border-top: 1px solid var(--hairline); vertical-align: top; color: var(--ink-soft); }
 .wtable td:first-child { font-weight: 600; color: var(--ink); white-space: nowrap; }
@@ -313,7 +313,7 @@ button { font: inherit; cursor: pointer; }
 .qcheck li::before { content: "✓ "; color: var(--go); font-weight: 800; }
 .qcheck li.bad::before { content: "? "; color: var(--dissent); }
 .history { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
-.history button { width: 100%; text-align: left; background: var(--surface-2); color: var(--ink); border: 1px solid var(--hairline); border-radius: 10px; padding: 10px 12px; }
+.history button { width: 100%; text-align: start; background: var(--surface-2); color: var(--ink); border: 1px solid var(--hairline); border-radius: 10px; padding: 10px 12px; }
 .history button:hover { border-color: var(--accent); }
 .history small { display: block; color: var(--ink-mute); }
 
@@ -332,7 +332,7 @@ button { font: inherit; cursor: pointer; }
 .v-stats span { background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 500; color: var(--ink-soft); }
 .v-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 34px; }
 .v-sec h3 { font: 600 16px/1.2 var(--font-display); margin: 0 0 10px; color: var(--ink); }
-.v-sec ul, .v-sec ol { margin: 0; padding-left: 18px; }
+.v-sec ul, .v-sec ol { margin: 0; padding-inline-start: 18px; }
 .v-sec li { margin-bottom: 7px; font-size: 14px; color: var(--ink-soft); }
 .v-sec li b { color: var(--ink); font-weight: 600; }
 .v-sec .tag { font-size: 11.5px; color: var(--ink-mute); }
@@ -392,6 +392,7 @@ button { font: inherit; cursor: pointer; }
 /* AIS arrival: blocks fade and rise, headings type in per character */
 .arrive { animation: rise 1s var(--ease-out) both; }
 .typein .ch { display: inline-block; opacity: 0; filter: blur(6px); animation: chin .5s var(--ease-out) forwards; white-space: pre; }
+.typein .rw { opacity: 0; filter: blur(6px); animation: chin .5s var(--ease-out) forwards; }
 @keyframes chin { to { opacity: 1; filter: blur(0); } }
 
 /* viewer mode: waiting for a council started in Claude Code */
